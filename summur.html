@@ -1,0 +1,359 @@
+
+
+<!DOCTYPE html>
+<html lang="fo">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Samvirkni 26.14 – Optimala innkeypsstøddin</title>
+<style>
+  body { font-family: Arial, Helvetica, sans-serif; margin: 20px; color:#111; }
+  h1 { font-size: 26px; margin: 0 0 8px 0; }
+  .note { margin: 0 0 12px 0; color:#444; }
+  svg { background:#f2f2f2; border:1px solid #cfcfcf; touch-action:none; max-width:100%; height:auto; }
+  .axis { stroke:#222; stroke-width:2; }
+  .grid { stroke:#d8dfea; stroke-width:1; }
+  .tick-label { font-size:12px; fill:#222; }
+  .axis-label { font-size:14px; fill:#222; }
+  .axis-label-red { font-size:14px; fill:#c44; }
+  .curve-sum { fill:none; stroke:#4aa3ff; stroke-width:2.2; }
+  .curve-hold { fill:none; stroke:#111; stroke-width:2.1; }
+  .curve-order { fill:none; stroke:#36c44f; stroke-width:2.2; }
+  .guide-sum, .guide-hold, .guide-order, .guide-vertical { stroke-dasharray:6 6; stroke-width:1.8; fill:none; }
+  .guide-sum, .sum-text { stroke:#4aa3ff; fill:#4aa3ff; }
+  .guide-hold, .hold-text { stroke:#111; fill:#111; }
+  .guide-order, .order-text { stroke:#36c44f; fill:#36c44f; }
+  .guide-vertical { stroke:#4aa3ff; }
+  .drag-point { fill:#e22; stroke:#fff; stroke-width:2; cursor:grab; }
+  .dragging { cursor:grabbing; }
+  .curve-label { font-size:18px; font-weight:600; opacity:0.85; }
+  .sum-label { fill:#4aa3ff; }
+  .hold-label { fill:#111; }
+  .order-label { fill:#36c44f; }
+  .small-red { font-size:13px; fill:#c44; }
+  .panel {
+    margin-top: 10px; width: 900px; max-width: 100%;
+    border:1px solid #cfcfcf; background:#e8e8e8; padding:10px;
+    box-sizing:border-box;
+  }
+  .panel-grid {
+    display:grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap:6px;
+  }
+  .cellhead {
+    background:#9d9d9d; color:#111; text-align:center; padding:6px 4px;
+    font-size:18px;
+  }
+  .cell {
+    background:#efefef; text-align:center; padding:6px 4px 10px 4px;
+    min-height:62px; border:1px solid #ddd;
+  }
+  .kr { font-size:14px; color:#111; margin-bottom:4px; }
+  .value { font-size:24px; font-weight:700; }
+  .value.sum { color:#4aa3ff; }
+  .value.hold { color:#111; }
+  .value.order { color:#36c44f; }
+  .mini { margin-top: 10px; font-size:15px; color:#333; }
+  .mini span { display:inline-block; margin-right:20px; }
+</style>
+</head>
+<body>
+<h1>Samvirkni 26.14 – optimala innkeypsstøddin</h1>
+<p class="note">Hála reyða punktið <strong>P</strong> eftir summkurvuni. Punktið liggur á summkurvuni, og talvurnar niðanfyri verða dagførdar.</p>
+
+<svg id="chart" width="900" height="640" viewBox="0 0 900 640" aria-label="Samvirkin kurva fyri optimalari innkeypsstødd">
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="7" refY="3" orient="auto" markerUnits="strokeWidth">
+      <path d="M0,0 L0,6 L8,3 z" fill="#222"></path>
+    </marker>
+  </defs>
+  <g id="plot"></g>
+</svg>
+
+<div class="panel">
+  <div class="panel-grid">
+    <div class="cellhead">Summur</div>
+    <div class="cellhead">Goymsluútreiðslur</div>
+    <div class="cellhead">Bíleggingarútreiðslur</div>
+
+    <div class="cell">
+      <div class="kr">kr.</div>
+      <div id="sumValue" class="value sum">18.000</div>
+    </div>
+    <div class="cell">
+      <div class="kr">kr.</div>
+      <div id="holdValue" class="value hold">9.000</div>
+    </div>
+    <div class="cell">
+      <div class="kr">kr.</div>
+      <div id="orderValue" class="value order">9.000</div>
+    </div>
+  </div>
+
+  <div class="mini">
+    <span><strong>Innkeypsstødd:</strong> <span id="xValue">2,4</span> tús. stk.</span>
+    <span><strong>Innkeyp pr. ár:</strong> <span id="buysPerYear">5,0</span></span>
+  </div>
+</div>
+
+<script>
+(function () {
+  function orderCost(x) { return 21600 / x; }  // x in 1,000 stk.
+  function holdingCost(x) { return 3750 * x; }
+  function totalCost(x) { return orderCost(x) + holdingCost(x); }
+  function purchasesPerYear(x) { return 12 / x; }
+
+  const svg = document.getElementById('chart');
+  const plot = document.getElementById('plot');
+
+  const W = 900, H = 640;
+  const margin = {left: 85, right: 55, top: 30, bottom: 115};
+  const plotW = W - margin.left - margin.right;
+  const plotH = H - margin.top - margin.bottom;
+
+  const xMin = 0, xMax = 12;
+  const yMin = 0, yMax = 55000;
+
+  function xScale(x) { return margin.left + (x - xMin) / (xMax - xMin) * plotW; }
+  function yScale(y) { return margin.top + plotH - (y - yMin) / (yMax - yMin) * plotH; }
+  function invX(px) { return xMin + (px - margin.left) / plotW * (xMax - xMin); }
+
+  function fmtNumber(n) {
+    return Math.round(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  }
+  function fmtOneDec(n) {
+    return n.toFixed(1).replace(".", ",");
+  }
+
+  function svgEl(name, attrs={}) {
+    const el = document.createElementNS("http://www.w3.org/2000/svg", name);
+    Object.entries(attrs).forEach(([k,v]) => el.setAttribute(k, v));
+    return el;
+  }
+
+  for (let x=0; x<=12; x+=1) {
+    plot.appendChild(svgEl("line", {
+      x1:xScale(x), y1:yScale(0), x2:xScale(x), y2:yScale(55000),
+      class:"grid"
+    }));
+  }
+  for (let y=0; y<=50000; y+=10000) {
+    plot.appendChild(svgEl("line", {
+      x1:xScale(0), y1:yScale(y), x2:xScale(12), y2:yScale(y),
+      class:"grid"
+    }));
+  }
+
+  plot.appendChild(svgEl("line", {
+    x1:xScale(0), y1:yScale(0), x2:xScale(12.9), y2:yScale(0),
+    class:"axis", "marker-end":"url(#arrow)"
+  }));
+  plot.appendChild(svgEl("line", {
+    x1:xScale(0), y1:yScale(0), x2:xScale(0), y2:yScale(55000),
+    class:"axis", "marker-end":"url(#arrow)"
+  }));
+
+  for (let x=1; x<=12; x++) {
+    plot.appendChild(svgEl("line", {
+      x1:xScale(x), y1:yScale(0)-5, x2:xScale(x), y2:yScale(0)+5,
+      class:"axis"
+    }));
+    const t = svgEl("text", {
+      x:xScale(x), y:yScale(0)+22, "text-anchor":"middle", class:"tick-label"
+    });
+    t.textContent = x.toString();
+    plot.appendChild(t);
+  }
+
+  const secondary = [
+    {x:1, label:"12"},
+    {x:2, label:"6"},
+    {x:2.4, label:"5"},
+    {x:3, label:"4"},
+    {x:4, label:"3"},
+    {x:6, label:"2"},
+    {x:12, label:"1"}
+  ];
+  secondary.forEach(d => {
+    const t = svgEl("text", {
+      x:xScale(d.x), y:yScale(0)+48, "text-anchor":"middle", class:"small-red"
+    });
+    t.textContent = d.label;
+    plot.appendChild(t);
+  });
+
+  for (let y=10000; y<=50000; y+=10000) {
+    plot.appendChild(svgEl("line", {
+      x1:xScale(0)-5, y1:yScale(y), x2:xScale(0)+5, y2:yScale(y),
+      class:"axis"
+    }));
+    const t = svgEl("text", {
+      x:xScale(0)-10, y:yScale(y)+5, "text-anchor":"end", class:"tick-label"
+    });
+    t.textContent = fmtNumber(y);
+    plot.appendChild(t);
+  }
+
+  const krText = svgEl("text", {x:xScale(0)+18, y:yScale(52000)+5, class:"axis-label"});
+  krText.textContent = "kr.";
+  plot.appendChild(krText);
+
+  const xLabel = svgEl("text", {
+    x:xScale(8.2), y:yScale(0)+28, class:"axis-label"
+  });
+  xLabel.textContent = "Innkeypsstødd í 1.000 stk.";
+  plot.appendChild(xLabel);
+
+  const xLabel2 = svgEl("text", {
+    x:xScale(10.0), y:yScale(0)+50, class:"axis-label-red"
+  });
+  xLabel2.textContent = "Innkeyp pr. ár";
+  plot.appendChild(xLabel2);
+
+  function curvePath(fn, start=0.8, end=12, step=0.03) {
+    let d = "";
+    let first = true;
+    for (let x=start; x<=end; x+=step) {
+      const px = xScale(x), py = yScale(fn(x));
+      d += (first ? "M" : "L") + px + "," + py + " ";
+      first = false;
+    }
+    return d;
+  }
+
+  const pathSum = svgEl("path", {d:curvePath(totalCost), class:"curve-sum"});
+  const pathHold = svgEl("path", {d:curvePath(holdingCost), class:"curve-hold"});
+  const pathOrder = svgEl("path", {d:curvePath(orderCost), class:"curve-order"});
+  plot.appendChild(pathSum);
+  plot.appendChild(pathHold);
+  plot.appendChild(pathOrder);
+
+  const sumLbl = svgEl("text", {x:xScale(9.2), y:yScale(41000), class:"curve-label sum-label"});
+  sumLbl.textContent = "Sum";
+  plot.appendChild(sumLbl);
+
+  const holdLbl = svgEl("text", {x:xScale(8.5), y:yScale(27000), class:"curve-label hold-label"});
+  holdLbl.textContent = "Goymsluútreiðslur";
+  plot.appendChild(holdLbl);
+
+  const orderLbl = svgEl("text", {x:xScale(2.4), y:yScale(2500), class:"curve-label order-label"});
+  orderLbl.textContent = "Bíleggingarútreiðslur";
+  plot.appendChild(orderLbl);
+
+  const guideV = svgEl("line", {class:"guide-vertical"});
+  const guideSum = svgEl("line", {class:"guide-sum"});
+  const guideHold = svgEl("line", {class:"guide-hold"});
+  const guideOrder = svgEl("line", {class:"guide-order"});
+  plot.appendChild(guideV);
+  plot.appendChild(guideSum);
+  plot.appendChild(guideHold);
+  plot.appendChild(guideOrder);
+
+  const point = svgEl("circle", {r:6, class:"drag-point"});
+  const pointLabel = svgEl("text", {"text-anchor":"start", class:"sum-text", "font-size":"18", "font-weight":"700"});
+  pointLabel.textContent = "P";
+  plot.appendChild(point);
+  plot.appendChild(pointLabel);
+
+  let currentX = 2.4;
+
+  function update(x) {
+    currentX = Math.max(0.8, Math.min(12, x));
+    const sum = totalCost(currentX);
+    const hold = holdingCost(currentX);
+    const order = orderCost(currentX);
+
+    const px = xScale(currentX);
+    const pySum = yScale(sum);
+    const pyHold = yScale(hold);
+    const pyOrder = yScale(order);
+    const yAxisX = xScale(0);
+
+    point.setAttribute("cx", px);
+    point.setAttribute("cy", pySum);
+    pointLabel.setAttribute("x", px + 10);
+    pointLabel.setAttribute("y", pySum - 6);
+
+    guideV.setAttribute("x1", px);
+    guideV.setAttribute("x2", px);
+    guideV.setAttribute("y1", yScale(0));
+    guideV.setAttribute("y2", pySum);
+
+    guideSum.setAttribute("x1", yAxisX);
+    guideSum.setAttribute("x2", px);
+    guideSum.setAttribute("y1", pySum);
+    guideSum.setAttribute("y2", pySum);
+
+    guideHold.setAttribute("x1", yAxisX);
+    guideHold.setAttribute("x2", px);
+    guideHold.setAttribute("y1", pyHold);
+    guideHold.setAttribute("y2", pyHold);
+
+    guideOrder.setAttribute("x1", yAxisX);
+    guideOrder.setAttribute("x2", px);
+    guideOrder.setAttribute("y1", pyOrder);
+    guideOrder.setAttribute("y2", pyOrder);
+
+    document.getElementById("sumValue").textContent = fmtNumber(sum);
+    document.getElementById("holdValue").textContent = fmtNumber(hold);
+    document.getElementById("orderValue").textContent = fmtNumber(order);
+    document.getElementById("xValue").textContent = fmtOneDec(currentX);
+    document.getElementById("buysPerYear").textContent = fmtOneDec(purchasesPerYear(currentX));
+  }
+
+  function clientToSvg(evt) {
+    const pt = svg.createSVGPoint();
+    pt.x = evt.clientX;
+    pt.y = evt.clientY;
+    return pt.matrixTransform(svg.getScreenCTM().inverse());
+  }
+
+  let dragging = false;
+
+  function startDrag(evt) {
+    dragging = true;
+    evt.preventDefault();
+  }
+  function doDrag(evt) {
+    if (!dragging) return;
+    const p = clientToSvg(evt);
+    update(invX(p.x));
+  }
+  function endDrag() {
+    dragging = false;
+  }
+
+  point.addEventListener("mousedown", startDrag);
+  svg.addEventListener("mousemove", doDrag);
+  window.addEventListener("mouseup", endDrag);
+
+  point.addEventListener("touchstart", function(evt) {
+    dragging = true;
+    evt.preventDefault();
+  }, {passive:false});
+
+  svg.addEventListener("touchmove", function(evt) {
+    if (!dragging) return;
+    const touch = evt.touches[0];
+    const fakeEvt = {clientX: touch.clientX, clientY: touch.clientY};
+    const p = clientToSvg(fakeEvt);
+    update(invX(p.x));
+    evt.preventDefault();
+  }, {passive:false});
+
+  window.addEventListener("touchend", endDrag);
+
+  svg.addEventListener("click", function(evt) {
+    if (evt.target === point) return;
+    const p = clientToSvg(evt);
+    if (p.x >= margin.left && p.x <= margin.left + plotW && p.y >= margin.top && p.y <= margin.top + plotH) {
+      update(invX(p.x));
+    }
+  });
+
+  update(currentX);
+})();
+</script>
+</body>
+</html>
